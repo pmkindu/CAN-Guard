@@ -1,4 +1,4 @@
-"""Kodier-, Dekodier- und Transporttests (Roadmap v4.2, Phase 5.3 Paket A).
+"""Kodier-, Dekodier- und Transporttests (Roadmap v4.3.1, Phase 5.3 Paket A).
 
 Die Sollbytes in can_guard_spec.py sind unabhängig von der DBC hergeleitet
 (Little Endian, Temperatur/Feuchte Faktor 0.1).
