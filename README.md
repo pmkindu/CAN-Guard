@@ -75,10 +75,11 @@ Stand: Roadmap **v4.3.1**. Nach dem Umbau auf ESP32-S3, LED-Ringe und Diagnose w
 - ✅ **DBC v4.3.1:** [`dbc/can_guard_network.dbc`](dbc/can_guard_network.dbc) – 10 Botschaften inkl. Status-Bytes, Bewegung (0x106) und Diagnosenachrichten, Werte-Tabellen für den Klartext, Zykluszeiten, Kommentare. Fehlerfrei in SavvyCAN geprüft.
 - ✅ **CI-Pipeline:** GitHub Actions prüft bei jedem Push und Pull Request die DBC gegen die Spezifikation und kodiert/dekodiert alle Frames über einen virtuellen CAN-Bus (93 Tests).
 - ✅ **Firmware-Basis:** Node 1–4 senden zyklisch (Stand vor v4.3.1); die Anpassung an die neue DBC folgt in Phase 3.
+- ✅ **Hardware-Umbau Node 5:** ESP32-S3 mit TFT, Touch, Drehencoder und Status-LEDs aufgebaut; die Firmware folgt in Phase 4.
 
 ### Nächste Schritte
 - ⏳ **Phase 3:** Firmware Node 1–4 an DBC v4.3.1 anpassen (Status-Bytes, 0x106, Diagnose-Logik mit Entprellung), LED-Ringe an Node 2 und 3.
-- ⏳ **Phase 4:** Gateway von ESP8266 auf ESP32-S3 umstellen – TFT mit Touch, Drehencoder EC11, Systemzustand, testbares Web-Dashboard.
+- ⏳ **Phase 4:** Gateway-Firmware für den ESP32-S3 (Hardware bereits umgebaut) – TFT mit Touch, Drehencoder EC11, Systemzustand, testbares Web-Dashboard.
 - ⏳ Native Unit-Tests der Firmware-Logik (PlatformIO + Unity) in die CI aufnehmen.
 
 ---
@@ -95,6 +96,14 @@ Stand: Roadmap **v4.3.1**. Nach dem Umbau auf ESP32-S3, LED-Ringe und Diagnose w
 | End-to-End-/UI-Tests | Selenium 4, Flask-Simulator, jsonschema | ⏳ Phase 9 |
 
 **Prinzip:** [`tests/can_guard_spec.py`](tests/can_guard_spec.py) ist der maschinenlesbare Nachrichtenkatalog (Sollzustand). Die Tests vergleichen die DBC damit – Aufbau (`test_dbc_spec_v42.py`) und Verhalten mit echten Bytes (`test_gateway_parser.py`). Jede Abweichung, z. B. ein falsches Startbit oder eine geänderte Werte-Tabelle, schlägt sofort in der CI fehl.
+
+Zusätzlich wurde die DBC in SavvyCAN mit konstruierten Testframes geprüft – inklusive Sonderfällen wie negativer Temperatur, „kein gültiges Echo“ und aktiven Diagnosenachrichten:
+
+<p align="center">
+  <img src="bilder/SavvyCAN_DBC-Pruefung_Phase2.png" alt="SavvyCAN dekodiert alle CAN-Guard-Botschaften mit der DBC im Klartext" width="750">
+  <br>
+  <em>SavvyCAN V208: Alle Botschaften werden mit der DBC im Klartext dekodiert (Akzeptanz Phase 2)</em>
+</p>
 
 ### Tests lokal ausführen
 
