@@ -277,12 +277,3 @@ Sonst `Status = 1` (Sensorfehler), und zwar sofort, ohne Entprellung.
 
 Die CI meldet einen Fehler, wenn eine reservierte ID in der DBC als Botschaft auftaucht.
 
----
-
-## 10 Offene Punkte (später prüfen)
-
-| Punkt | Prüfen in | Stand |
-|---|---|---|
-| Mikroschalter-Logik „gedrückt = 1“ mit dem Code von Node 1 abgleichen, ggf. Code anpassen | Phase 3.1 | festgelegt, Code noch nicht geprüft |
-| Zuordnung der Fehlercodes in Abschnitt 5 (u. a. LDR 0x01, SR602-Anlauf 0x02) | Phase 3.6 | vorläufig, Anpassung möglich |
-| LED-Ring Node 2: Stufe für 40 cm < d ≤ 50 cm | Phase 3.2 | vorläufig „aus“ |
