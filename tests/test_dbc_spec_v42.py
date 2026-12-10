@@ -1,4 +1,4 @@
-"""Strukturprüfung der DBC gegen die Soll-Spezifikation (Roadmap v4.2, Phase 2.3).
+"""Strukturprüfung der DBC gegen die Soll-Spezifikation (Roadmap v4.3.1, Phase 2.3).
 
 Jede Botschaft und jedes Signal wird einzeln geprüft, damit ein roter Test
 direkt zeigt, was in der DBC fehlt oder abweicht.
@@ -89,3 +89,19 @@ def test_buslast():
     worst = sum(_frame_bits_worst_case(m.dlc) * m.max_rate_hz for m in MESSAGES)
     assert zyklisch / BITRATE < BUSLOAD_LIMIT_NORMAL, f"zyklische Buslast {zyklisch / BITRATE:.2%}"
     assert worst / BITRATE < BUSLOAD_LIMIT_WORST, f"Worst-Case-Buslast {worst / BITRATE:.2%}"
+
+
+@pytest.mark.parametrize("spec", MESSAGES, ids=lambda m: f"0x{m.frame_id:03X}")
+def test_zykluszeit(db, spec):
+    msg = _message(db, spec)
+    # GenMsgCycleTime; ereignisgesteuerte Botschaften haben 0 (cantools liefert dann None)
+    ist = msg.cycle_time or 0
+    assert ist == spec.cycle_ms, f"GenMsgCycleTime: erwartet {spec.cycle_ms} ms, DBC {ist} ms"
+
+
+@pytest.mark.parametrize("spec,sig", SIGNALS, ids=lambda x: getattr(x, "name", ""))
+def test_wertetabelle(db, spec, sig):
+    s = _message(db, spec).get_signal_by_name(sig.name)
+    ist = {int(k): str(v) for k, v in (s.choices or {}).items()}
+    soll = dict(sig.values)
+    assert ist == soll, f"Werte-Tabelle {sig.name}: erwartet {soll}, DBC {ist}"

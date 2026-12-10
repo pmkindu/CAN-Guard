@@ -21,24 +21,134 @@ NS_ :
 
 BS_:
 
-BU_: Node1 Node2 Node3 Gateway PC_Analyzer
-
+BU_: Node1 Node2 Node3 Node4 Node5 PC_Analyzer
 
 BO_ 257 SENSOR_NODE_1: 3 Node1
- SG_ Switch_Status : 0|8@1+ (1,0) [0|1] "" PC_Analyzer
- SG_ LDR_Brightness : 8|16@1+ (1,0) [0|1023] "" PC_Analyzer
+ SG_ Switch_Status : 0|8@1+ (1,0) [0|1] "" Node3,Node5,PC_Analyzer
+ SG_ LDR_Brightness : 8|16@1+ (1,0) [0|1023] "" Node3,Node5,PC_Analyzer
 
 BO_ 258 SENSOR_NODE_2: 2 Node2
- SG_ Ultrasonic_Distance : 0|16@1+ (1,0) [0|400] "cm" PC_Analyzer
+ SG_ Ultrasonic_Distance : 0|16@1+ (1,0) [0|400] "cm" Node5,PC_Analyzer
 
-BO_ 259 SENSOR_NODE_3_S1: 4 Node3
- SG_ DHT11_1_Temp : 0|16@1- (0.1,0) [-20|60] "°C" PC_Analyzer
- SG_ DHT11_1_Hum : 16|16@1+ (0.1,0) [0|100] "%" PC_Analyzer
+BO_ 259 SENSOR_NODE_3_S1: 5 Node3
+ SG_ DHT11_1_Temp : 0|16@1- (0.1,0) [-20|60] "°C" Node5,PC_Analyzer
+ SG_ DHT11_1_Hum : 16|16@1+ (0.1,0) [0|100] "%" Node5,PC_Analyzer
+ SG_ DHT11_1_Status : 32|8@1+ (1,0) [0|1] "" Node5,PC_Analyzer
 
-BO_ 260 SENSOR_NODE_3_S2: 4 Node3
- SG_ DHT11_2_Temp : 0|16@1- (0.1,0) [-20|60] "°C" PC_Analyzer
- SG_ DHT11_2_Hum : 16|16@1+ (0.1,0) [0|100] "%" PC_Analyzer
+BO_ 260 SENSOR_NODE_3_S2: 5 Node3
+ SG_ DHT11_2_Temp : 0|16@1- (0.1,0) [-20|60] "°C" Node5,PC_Analyzer
+ SG_ DHT11_2_Hum : 16|16@1+ (0.1,0) [0|100] "%" Node5,PC_Analyzer
+ SG_ DHT11_2_Status : 32|8@1+ (1,0) [0|1] "" Node5,PC_Analyzer
 
-BO_ 261 SENSOR_NODE_3_S3: 4 Node3
- SG_ DHT11_3_Temp : 0|16@1- (0.1,0) [-20|60] "°C" PC_Analyzer
- SG_ DHT11_3_Hum : 16|16@1+ (0.1,0) [0|100] "%" PC_Analyzer
+BO_ 261 SENSOR_NODE_3_S3: 5 Node3
+ SG_ DHT11_3_Temp : 0|16@1- (0.1,0) [-20|60] "°C" Node5,PC_Analyzer
+ SG_ DHT11_3_Hum : 16|16@1+ (0.1,0) [0|100] "%" Node5,PC_Analyzer
+ SG_ DHT11_3_Status : 32|8@1+ (1,0) [0|1] "" Node5,PC_Analyzer
+
+BO_ 262 SENSOR_NODE_4: 2 Node4
+ SG_ Motion_Detected : 0|8@1+ (1,0) [0|1] "" Node5,PC_Analyzer
+ SG_ SR602_Status : 8|8@1+ (1,0) [0|1] "" Node5,PC_Analyzer
+
+BO_ 497 DIAG_NODE_1: 4 Node1
+ SG_ N1_Diag_Sensor_ID : 0|8@1+ (1,0) [1|2] "" Node5,PC_Analyzer
+ SG_ N1_Diag_Event : 8|8@1+ (1,0) [0|1] "" Node5,PC_Analyzer
+ SG_ N1_Diag_Error_Code : 16|8@1+ (1,0) [0|3] "" Node5,PC_Analyzer
+ SG_ N1_Diag_Counter : 24|8@1+ (1,0) [0|255] "" Node5,PC_Analyzer
+
+BO_ 498 DIAG_NODE_2: 4 Node2
+ SG_ N2_Diag_Sensor_ID : 0|8@1+ (1,0) [1|1] "" Node5,PC_Analyzer
+ SG_ N2_Diag_Event : 8|8@1+ (1,0) [0|1] "" Node5,PC_Analyzer
+ SG_ N2_Diag_Error_Code : 16|8@1+ (1,0) [0|3] "" Node5,PC_Analyzer
+ SG_ N2_Diag_Counter : 24|8@1+ (1,0) [0|255] "" Node5,PC_Analyzer
+
+BO_ 499 DIAG_NODE_3: 4 Node3
+ SG_ N3_Diag_Sensor_ID : 0|8@1+ (1,0) [1|4] "" Node5,PC_Analyzer
+ SG_ N3_Diag_Event : 8|8@1+ (1,0) [0|1] "" Node5,PC_Analyzer
+ SG_ N3_Diag_Error_Code : 16|8@1+ (1,0) [0|3] "" Node5,PC_Analyzer
+ SG_ N3_Diag_Counter : 24|8@1+ (1,0) [0|255] "" Node5,PC_Analyzer
+
+BO_ 500 DIAG_NODE_4: 4 Node4
+ SG_ N4_Diag_Sensor_ID : 0|8@1+ (1,0) [1|1] "" Node5,PC_Analyzer
+ SG_ N4_Diag_Event : 8|8@1+ (1,0) [0|1] "" Node5,PC_Analyzer
+ SG_ N4_Diag_Error_Code : 16|8@1+ (1,0) [0|3] "" Node5,PC_Analyzer
+ SG_ N4_Diag_Counter : 24|8@1+ (1,0) [0|255] "" Node5,PC_Analyzer
+
+
+CM_ "CAN-Guard - verteiltes Sensor- und Gateway-Netzwerk, 500 kbit/s, 11-Bit-IDs. Details: docs/message_catalog.md";
+CM_ BU_ Node1 "Node 1: Mikroschalter und LDR (Arduino Nano V3)";
+CM_ BU_ Node2 "Node 2: Ultraschall HC-SR04 und LED-Ring (Arduino Nano V3)";
+CM_ BU_ Node3 "Node 3: 3x DHT11, LED-Ring und OLED (Arduino Nano V3)";
+CM_ BU_ Node4 "Node 4: Bewegungsmelder SR602 (Arduino Nano V3)";
+CM_ BU_ Node5 "Node 5 (Gateway): ESP32-S3, TFT, Drehencoder, Web-Dashboard";
+CM_ BU_ PC_Analyzer "PC mit CANable 2.0 (SavvyCAN, ab Phase 8 UDS-Tester)";
+CM_ BO_ 257 "Schalter und LDR, Zyklus 200 ms";
+CM_ BO_ 258 "Distanz HC-SR04, Zyklus 250 ms";
+CM_ BO_ 259 "DHT11 #1, Zyklus 1000 ms, Offset 0 ms";
+CM_ BO_ 260 "DHT11 #2, Zyklus 1000 ms, Offset +333 ms";
+CM_ BO_ 261 "DHT11 #3, Zyklus 1000 ms, Offset +666 ms";
+CM_ BO_ 262 "Bewegung SR602, Zyklus 1000 ms und sofort bei Aenderung";
+CM_ BO_ 497 "Diagnosenachricht Node 1, ereignisgesteuert";
+CM_ BO_ 498 "Diagnosenachricht Node 2, ereignisgesteuert";
+CM_ BO_ 499 "Diagnosenachricht Node 3, ereignisgesteuert";
+CM_ BO_ 500 "Diagnosenachricht Node 4, ereignisgesteuert";
+CM_ SG_ 257 Switch_Status "Mikroschalter, 1 = betaetigt";
+CM_ SG_ 257 LDR_Brightness "LDR, 10-Bit-ADC-Rohwert 0-1023";
+CM_ SG_ 258 Ultrasonic_Distance "Distanz in cm, gueltig 2-400; 0 = kein gueltiges Echo";
+CM_ SG_ 259 DHT11_1_Temp "Temperatur; Plausibilitaet an Node 5: 0-50 Grad C";
+CM_ SG_ 259 DHT11_1_Hum "Relative Feuchte";
+CM_ SG_ 259 DHT11_1_Status "0 = OK (frische Messung), 1 = Sensorfehler";
+CM_ SG_ 260 DHT11_2_Temp "Temperatur; Plausibilitaet an Node 5: 0-50 Grad C";
+CM_ SG_ 260 DHT11_2_Hum "Relative Feuchte";
+CM_ SG_ 260 DHT11_2_Status "0 = OK (frische Messung), 1 = Sensorfehler";
+CM_ SG_ 261 DHT11_3_Temp "Temperatur; Plausibilitaet an Node 5: 0-50 Grad C";
+CM_ SG_ 261 DHT11_3_Hum "Relative Feuchte";
+CM_ SG_ 261 DHT11_3_Status "0 = OK (frische Messung), 1 = Sensorfehler";
+CM_ SG_ 262 Motion_Detected "Bewegung nach Nachlaufzeit (Startwert 3 s)";
+CM_ SG_ 262 SR602_Status "0 = OK, 1 = Anlaufphase";
+CM_ SG_ 497 N1_Diag_Sensor_ID "Sensor-/Funktions-ID (node-lokal)";
+CM_ SG_ 497 N1_Diag_Event "1 = Fehler aktiv, 0 = Fehler behoben";
+CM_ SG_ 497 N1_Diag_Error_Code "Fehlercode";
+CM_ SG_ 497 N1_Diag_Counter "Ereigniszaehler, laeuft ueber";
+CM_ SG_ 498 N2_Diag_Sensor_ID "Sensor-/Funktions-ID (node-lokal)";
+CM_ SG_ 498 N2_Diag_Event "1 = Fehler aktiv, 0 = Fehler behoben";
+CM_ SG_ 498 N2_Diag_Error_Code "Fehlercode";
+CM_ SG_ 498 N2_Diag_Counter "Ereigniszaehler, laeuft ueber";
+CM_ SG_ 499 N3_Diag_Sensor_ID "Sensor-/Funktions-ID (node-lokal)";
+CM_ SG_ 499 N3_Diag_Event "1 = Fehler aktiv, 0 = Fehler behoben";
+CM_ SG_ 499 N3_Diag_Error_Code "Fehlercode";
+CM_ SG_ 499 N3_Diag_Counter "Ereigniszaehler, laeuft ueber";
+CM_ SG_ 500 N4_Diag_Sensor_ID "Sensor-/Funktions-ID (node-lokal)";
+CM_ SG_ 500 N4_Diag_Event "1 = Fehler aktiv, 0 = Fehler behoben";
+CM_ SG_ 500 N4_Diag_Error_Code "Fehlercode";
+CM_ SG_ 500 N4_Diag_Counter "Ereigniszaehler, laeuft ueber";
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 257 200;
+BA_ "GenMsgCycleTime" BO_ 258 250;
+BA_ "GenMsgCycleTime" BO_ 259 1000;
+BA_ "GenMsgCycleTime" BO_ 260 1000;
+BA_ "GenMsgCycleTime" BO_ 261 1000;
+BA_ "GenMsgCycleTime" BO_ 262 1000;
+BA_ "GenMsgCycleTime" BO_ 497 0;
+BA_ "GenMsgCycleTime" BO_ 498 0;
+BA_ "GenMsgCycleTime" BO_ 499 0;
+BA_ "GenMsgCycleTime" BO_ 500 0;
+VAL_ 257 Switch_Status 1 "betaetigt" 0 "nicht betaetigt" ;
+VAL_ 258 Ultrasonic_Distance 0 "kein gueltiges Echo" ;
+VAL_ 259 DHT11_1_Status 1 "Sensorfehler" 0 "OK" ;
+VAL_ 260 DHT11_2_Status 1 "Sensorfehler" 0 "OK" ;
+VAL_ 261 DHT11_3_Status 1 "Sensorfehler" 0 "OK" ;
+VAL_ 262 Motion_Detected 1 "Bewegung erkannt" 0 "keine Bewegung" ;
+VAL_ 262 SR602_Status 1 "Anlaufphase" 0 "OK" ;
+VAL_ 497 N1_Diag_Sensor_ID 2 "LDR" 1 "Mikroschalter (reserviert)" ;
+VAL_ 497 N1_Diag_Event 1 "Fehler aktiv" 0 "Fehler behoben" ;
+VAL_ 497 N1_Diag_Error_Code 3 "ausserhalb Wertebereich" 2 "Timeout / keine Daten" 1 "Wert ungueltig" 0 "kein Fehlercode" ;
+VAL_ 498 N2_Diag_Sensor_ID 1 "HC-SR04" ;
+VAL_ 498 N2_Diag_Event 1 "Fehler aktiv" 0 "Fehler behoben" ;
+VAL_ 498 N2_Diag_Error_Code 3 "ausserhalb Wertebereich" 2 "Timeout / keine Daten" 1 "Wert ungueltig" 0 "kein Fehlercode" ;
+VAL_ 499 N3_Diag_Sensor_ID 4 "Eingangsdaten 0x101 fehlen" 3 "DHT11 #3" 2 "DHT11 #2" 1 "DHT11 #1" ;
+VAL_ 499 N3_Diag_Event 1 "Fehler aktiv" 0 "Fehler behoben" ;
+VAL_ 499 N3_Diag_Error_Code 3 "ausserhalb Wertebereich" 2 "Timeout / keine Daten" 1 "Wert ungueltig" 0 "kein Fehlercode" ;
+VAL_ 500 N4_Diag_Sensor_ID 1 "SR602" ;
+VAL_ 500 N4_Diag_Event 1 "Fehler aktiv" 0 "Fehler behoben" ;
+VAL_ 500 N4_Diag_Error_Code 3 "ausserhalb Wertebereich" 2 "Timeout / keine Daten" 1 "Wert ungueltig" 0 "kein Fehlercode" ;
