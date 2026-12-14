@@ -74,7 +74,7 @@ Spalte „Bits“: Startbit | Länge (Intel). Physikalischer Wert = Rohwert × F
 | 0–1 | `Ultrasonic_Distance` | 0 \| 16 | uint16 | 1 | cm | 0–400 | `VT_Distance` |
 
 - Gültiger Messbereich: 2–400 cm.
-- **Kein gültiges Echo** (kein Echo innerhalb der Wartezeit oder gemessene Distanz > 400 cm): Node 2 sendet `Ultrasonic_Distance = 0`. Der Wert 0 kommt bei einer gültigen Messung nie vor und ist deshalb eindeutig.
+- **Kein gültiges Echo** (kein Echo innerhalb der Wartezeit, gemessene Distanz < 2 cm oder > 400 cm): Node 2 sendet `Ultrasonic_Distance = 0` Der Wert 0 kommt bei einer gültigen Messung nie vor und ist deshalb eindeutig.
 - Zusätzlich meldet Node 2 den Fehler über 0x1F2 (siehe Abschnitt 5).
 - Der LED-Ring an Node 2 ist bei ungültigem Echo aus. Die Firmware wertet dafür die Gültigkeit der Messung aus, nicht den Wert 0 (sonst würde 0 cm als „≤ 10 cm → 16 LEDs rot“ gelten).
 - Beispiel: 145 cm → `91 00`
@@ -146,6 +146,7 @@ Gleiches Layout; Präfix `Nn_Diag_` mit n = 1 … 4.
 |---|---|---|---|
 | Node 1 (0x1F1) | 2 LDR | ADC-Wert ungültig | 0x01 |
 | Node 1 (0x1F1) | 1 Mikroschalter | reserviert, derzeit kein Fehlerfall | – |
+| Node 2 (0x1F2) | 1 HC-SR04 | gemessene Distanz < 2 cm | 0x01 |
 | Node 2 (0x1F2) | 1 HC-SR04 | kein Echo innerhalb der Wartezeit | 0x02 |
 | Node 2 (0x1F2) | 1 HC-SR04 | gemessene Distanz > 400 cm | 0x03 |
 | Node 3 (0x1F3) | 1–3 DHT11 #1–#3 | Messung fehlgeschlagen (Prüfsumme, keine Antwort) | 0x01 |
