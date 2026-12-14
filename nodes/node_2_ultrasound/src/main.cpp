@@ -6,7 +6,7 @@
 #include <Adafruit_NeoPixel.h>
 
 // ============================================================
-// CAN-Guard - Node 2 (Roadmap v4.2)
+// CAN-Guard - Node 2 (Roadmap v4.3.1)
 // Arduino Nano V3 / ATmega328P + HW-184 MCP2515 (8 MHz)
 // 
 // Verkabelung:
@@ -18,12 +18,12 @@
 //
 // Sensornachricht 0x102, DLC 2, alle 250 ms:
 //   B0-B1: Distanz in cm (uint16, Little Endian)
-//   0xFFFF: kein gueltiger Distanzwert
+//   0: kein gueltiges Echo (kein Echo, < 2 cm oder > 400 cm)
 //
 // Diagnose 0x1F2, DLC 4:
 //   B0: Sensor-ID = 1
 //   B1: 1 = Fehler aktiv, 0 = Fehler behoben
-//   B2: 2 = kein Echo/Timeout, 3 = ausserhalb Bereich
+//   B2: 1 = Wert ungueltig (< 2 cm), 2 = kein Echo/Timeout, 3 = > 400 cm
 //   B3: Ereigniszaehler
 //
 // Serieller Monitor (115200 Baud):
@@ -52,10 +52,20 @@ constexpr uint8_t SENSOR_ID = 1;
 constexpr uint8_t EVENT_CLEARED = 0x00;
 constexpr uint8_t EVENT_ACTIVE = 0x01;
 
-constexpr uint8_t ERROR_TIMEOUT = 0x02;
-constexpr uint8_t ERROR_RANGE = 0x03;
+constexpr uint8_t ERROR_INVALID = 0x01;   // Messung < 2 cm
+constexpr uint8_t ERROR_TIMEOUT = 0x02;   // kein Echo innerhalb der Wartezeit
+constexpr uint8_t ERROR_RANGE = 0x03;     // Messung > 400 cm
 
-constexpr uint16_t INVALID_DISTANCE = 0xFFFF;
+// Laut DBC/Katalog: 0 = "kein gueltiges Echo". Kommt bei gueltiger Messung (2-400 cm) nie vor.
+constexpr uint16_t NO_VALID_ECHO = 0;
+
+// -------------------- LED-Ring (Katalog Abschnitt 8) --------------------
+
+// Obergrenze (<=) fuer Stufe 1 bis 4: 4 gruen / 8 gruen / 12 orange / 16 rot
+constexpr uint16_t RING_LIMIT_CM[4] = {40, 30, 20, 10};
+constexpr uint8_t RING_LEDS[5] = {0, 4, 8, 12, 16};
+constexpr uint8_t RING_HYSTERESIS_CM = 2;
+constexpr uint8_t RING_BRIGHTNESS = 64;
 
 // -------------------- Messparameter --------------------
 
@@ -99,7 +109,11 @@ uint32_t measurementStartedUs = 0;
 
 // -------------------- Messwerte und Fehlerzustand --------------------
 
-uint16_t distanceCm = INVALID_DISTANCE;
+uint16_t distanceCm = NO_VALID_ECHO;
+bool distanceValid = false;
+
+uint8_t ringLevel = 0;      // berechnete Stufe 0..4
+uint8_t shownLevel = 255;   // angezeigte Stufe, 255 erzwingt die erste Ausgabe
 uint32_t lastPulseUs = 0;
 
 uint8_t invalidCount = 0;
@@ -114,7 +128,6 @@ uint8_t eventCounter = 0;
 struct DiagnosticEvent {
   uint8_t eventType;
   uint8_t errorCode;
-  uint8_t counter;
 };
 
 DiagnosticEvent diagQueue[DIAG_QUEUE_SIZE];
@@ -160,36 +173,36 @@ bool elapsed(uint32_t now, uint32_t previous, uint32_t interval) {
   return static_cast<uint32_t>(now - previous) >= interval;
 }
 
-// -------------------- WS2812 LED-Ring Steuerung (v4.2) --------------------
+// -------------------- WS2812 LED-Ring Steuerung --------------------
 
-void updateLedRing(uint16_t dist) {
+// Hardwareunabhaengig und testbar: Stufe 0..4 aus der Distanz.
+// Naeher heran: Wechsel sofort an der Grenze (<=).
+// Weiter weg: Wechsel erst, wenn die Grenze um mehr als RING_HYSTERESIS_CM ueberschritten ist.
+uint8_t levelFromDistance(uint16_t distance, uint8_t previousLevel) {
+  uint8_t level = 0;
+  for (uint8_t i = 0; i < 4; i++) {
+    if (distance <= RING_LIMIT_CM[i]) level = i + 1;
+  }
+
+  if (previousLevel > 0 && previousLevel <= 4 && level < previousLevel &&
+      distance <= RING_LIMIT_CM[previousLevel - 1] + RING_HYSTERESIS_CM) {
+    level = previousLevel;
+  }
+  return level;
+}
+
+// Ring nur bei Stufenwechsel neu beschreiben. Ungueltige Messung = aus.
+void updateLedRing() {
+  ringLevel = distanceValid ? levelFromDistance(distanceCm, ringLevel) : 0;
+  if (ringLevel == shownLevel) return;
+  shownLevel = ringLevel;
+
+  uint32_t color = strip.Color(0, 255, 0);                    // gruen
+  if (ringLevel == 3) color = strip.Color(255, 100, 0);       // orange
+  if (ringLevel == 4) color = strip.Color(255, 0, 0);         // rot
+
   strip.clear();
-
-  if (dist == INVALID_DISTANCE || dist > 50) {
-    // > 50 cm oder ungültig: Alle LEDs aus
-    strip.show();
-    return;
-  }
-
-  uint8_t activeLeds = 0;
-  uint32_t color = 0;
-
-  if (dist <= 10) {
-    activeLeds = 16;
-    color = strip.Color(255, 0, 0);       // Rot (<= 10 cm)
-  } else if (dist <= 20) {
-    activeLeds = 12;
-    color = strip.Color(255, 100, 0);     // Orange (<= 20 cm)
-  } else if (dist <= 30) {
-    activeLeds = 8;
-    color = strip.Color(0, 255, 0);       // Grün (<= 30 cm)
-  } else { // <= 40 cm
-    activeLeds = 4;
-    color = strip.Color(0, 255, 0);       // Grün (<= 40 cm)
-  }
-
-  // Iterativ im Uhrzeigersinn leuchten lassen
-  for (uint8_t i = 0; i < activeLeds && i < NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RING_LEDS[ringLevel]; i++) {        // im Uhrzeigersinn ab LED 0
     strip.setPixelColor(i, color);
   }
   strip.show();
@@ -229,16 +242,15 @@ void enqueueDiagnostic(uint8_t eventType, uint8_t errorCode) {
   const uint8_t tail = static_cast<uint8_t>((queueHead + queueCount) % DIAG_QUEUE_SIZE);
   diagQueue[tail].eventType = eventType;
   diagQueue[tail].errorCode = errorCode;
-  eventCounter++;
-  diagQueue[tail].counter = eventCounter;
   queueCount++;
 }
 
 // -------------------- Messergebnis auswerten --------------------
 
 void applyMeasurement(bool valid, uint16_t measuredCm, uint8_t errorCode) {
-  distanceCm = valid ? measuredCm : INVALID_DISTANCE;
-  updateLedRing(distanceCm); // Lokale Aktorik sofort aktualisieren
+  distanceValid = valid;
+  distanceCm = valid ? measuredCm : NO_VALID_ECHO;
+  updateLedRing(); // Lokale Aktorik erst nach abgeschlossener Messung
 
   if (valid) {
     invalidCount = 0;
@@ -306,19 +318,18 @@ void serviceMeasurement(uint32_t nowMs) {
       measurementRunning = false;
       lastPulseUs = widthUs;
 
-      const bool inRange = widthUs >= static_cast<uint32_t>(MIN_DISTANCE_CM) * 58UL &&
-                           widthUs <= static_cast<uint32_t>(MAX_DISTANCE_CM) * 58UL;
-
-      if (inRange) {
+      if (widthUs < static_cast<uint32_t>(MIN_DISTANCE_CM) * 58UL) {
+        applyMeasurement(false, NO_VALID_ECHO, ERROR_INVALID);     // < 2 cm
+      } else if (widthUs > static_cast<uint32_t>(MAX_DISTANCE_CM) * 58UL) {
+        applyMeasurement(false, NO_VALID_ECHO, ERROR_RANGE);       // > 400 cm
+      } else {
         const uint16_t measuredCm = static_cast<uint16_t>((widthUs + 29UL) / 58UL);
         applyMeasurement(true, measuredCm, 0);
-      } else {
-        applyMeasurement(false, INVALID_DISTANCE, ERROR_RANGE);
       }
     } else if (timedOut) {
       measurementRunning = false;
       lastPulseUs = 0;
-      applyMeasurement(false, INVALID_DISTANCE, ERROR_TIMEOUT);
+      applyMeasurement(false, NO_VALID_ECHO, ERROR_TIMEOUT);
     }
   }
 
@@ -369,7 +380,6 @@ void processDiagnostics(uint32_t nowMs) {
   } else {
     event.eventType = EVENT_ACTIVE;
     event.errorCode = activeErrorCode;
-    event.counter = eventCounter;
   }
 
   struct can_frame frame = {};
@@ -378,7 +388,7 @@ void processDiagnostics(uint32_t nowMs) {
   frame.data[0] = SENSOR_ID;
   frame.data[1] = event.eventType;
   frame.data[2] = event.errorCode;
-  frame.data[3] = event.counter;
+  frame.data[3] = eventCounter;   // zaehlt jede gesendete Diagnosenachricht
 
   lastDiagAttemptMs = nowMs;
   diagAttemptMade = true;
@@ -389,6 +399,7 @@ void processDiagnostics(uint32_t nowMs) {
   }
 
   diagTxAccepted++;
+  eventCounter++;                   // erst nach erfolgreicher Uebergabe, laeuft bei 255 ueber
   lastDiagAcceptedMs = nowMs;
 
   if (queued) {
@@ -401,7 +412,7 @@ void processDiagnostics(uint32_t nowMs) {
 
 void printStatus() {
   Serial.print(F("[NODE2] Distanz = "));
-  if (distanceCm == INVALID_DISTANCE) {
+  if (!distanceValid) {
     Serial.print(F("-- (kein Wert)"));
   } else {
     Serial.print(distanceCm);
@@ -444,9 +455,9 @@ void setup() {
   digitalWrite(PIN_TRIG, LOW);
   pinMode(PIN_ECHO, INPUT);
 
-  // WS2812 LED-Ring initialisieren & Helligkeit auf sichere 35% drosseln
+  // WS2812 LED-Ring initialisieren, Helligkeit laut Katalog
   strip.begin();
-  strip.setBrightness(90); 
+  strip.setBrightness(RING_BRIGHTNESS);
   strip.show();
 
   // Echo an D5 (PCINT21)
@@ -465,7 +476,7 @@ void setup() {
   lastInitAttemptMs = now;
   lastStatusMs = now;
 
-  Serial.println(F("[NODE2] HC-SR04 + WS2812 LED-Ring v4.2 gestartet"));
+  Serial.println(F("[NODE2] HC-SR04 + WS2812 LED-Ring v4.3.1 gestartet"));
   Serial.println(F("[SERIAL] s = Status (Ultraschall & CAN-Info ausgeben)"));
 
   startMeasurement();
