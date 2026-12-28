@@ -40,3 +40,46 @@ jobs:
         with:
           name: dbc-test-report
           path: test-results/
+
+  firmware-build:
+    name: Firmware-Build (${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node: node_1_switch_ldr
+            env: node_1_nano
+          - node: node_2_ultrasound
+            env: node_2_nano
+          - node: node_3_dht_led
+            env: node_3_nano
+          - node: node_4_motion
+            env: node_4_motion
+          - node: node_5_gateway
+            env: esp8266_gateway
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: PlatformIO-Downloads zwischenspeichern
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio/.cache
+          key: pio-${{ runner.os }}-${{ matrix.node }}-${{ hashFiles(format('nodes/{0}/platformio.ini', matrix.node)) }}
+          restore-keys: |
+            pio-${{ runner.os }}-${{ matrix.node }}-
+
+      - name: PlatformIO installieren
+        run: pip install platformio==6.2.0
+
+      - name: Firmware bauen
+        run: pio run -d nodes/${{ matrix.node }} -e ${{ matrix.env }}
