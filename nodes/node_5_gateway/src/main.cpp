@@ -5,6 +5,7 @@
 #include <Adafruit_SH110X.h>
 #include <ESP8266WiFi.h>
 #include <ESP8266WebServer.h>
+#include <can_decoder.h>
 
 // --- PIN- & HARDWARE-DEFINITIONEN ---
 const int PIN_CAN_CS = 15; // D8 für SPI-CS am ESP8266
@@ -278,6 +279,23 @@ void setup() {
   Serial.println("ESP8266 Gateway & Dashboard bereit.");
 }
 
+// Klimawerte eines DHT11 uebernehmen (0x103-0x105).
+// Bei Sensorfehler bleiben Wert und Zeitstempel stehen,
+// das Dashboard zeigt den Sensor dadurch als "Veraltet".
+can_decoder::Result updateClimate(float& temp, float& hum,
+                                  unsigned long& lastRx, unsigned long now) {
+  can_decoder::ClimateData climate;
+  const can_decoder::Result result =
+      can_decoder::decodeClimate(canMsg.data, canMsg.can_dlc, climate);
+
+  if (result == can_decoder::Result::Ok && climate.sensorOk) {
+    temp = climate.temperature10 / 10.0f;
+    hum = climate.humidity10 / 10.0f;
+    lastRx = now;
+  }
+  return result;
+}
+
 void loop() {
   server.handleClient();
 
@@ -285,39 +303,53 @@ void loop() {
     packetCounter++;
     unsigned long now = millis();
     
+    can_decoder::Result result = can_decoder::Result::Ok;
+
     switch (canMsg.can_id) {
-      case 0x101: // Node 1: Switch & LDR
-        lastSwitch = canMsg.data[0];
-        lastLdr = (canMsg.data[2] << 8) | canMsg.data[1];
-        timeNode1 = now;
+      case can_decoder::ID_NODE1: { // Schalter & LDR
+        can_decoder::Node1Data node1;
+        result = can_decoder::decodeNode1(canMsg.data, canMsg.can_dlc, node1);
+        if (result == can_decoder::Result::Ok) {
+          lastSwitch = node1.switchPressed ? 1 : 0;
+          lastLdr = node1.ldr;
+          timeNode1 = now;
+        }
         break;
-        
-      case 0x102: // Node 2: Ultraschall-Distanz
-        lastDistance = (canMsg.data[0] << 8) | canMsg.data[1];
-        timeNode2 = now;
+      }
+
+      case can_decoder::ID_NODE2: { // Ultraschall-Distanz (0 = kein Echo)
+        can_decoder::Node2Data node2;
+        result = can_decoder::decodeNode2(canMsg.data, canMsg.can_dlc, node2);
+        if (result == can_decoder::Result::Ok) {
+          lastDistance = node2.distanceCm;
+          timeNode2 = now;
+        }
+        break;
+      }
+
+      case can_decoder::ID_NODE3_S1:
+        result = updateClimate(lastTemp1, lastHum1, timeSensor1, now);
         break;
 
-      case 0x103: // Node 3: Sensor 1 (Temp/Hum)
-        lastTemp1 = (float)(((int16_t)((canMsg.data[0] << 8) | canMsg.data[1])) / 10.0);
-        lastHum1 = (float)(((int16_t)((canMsg.data[2] << 8) | canMsg.data[3])) / 10.0);
-        timeSensor1 = now;
+      case can_decoder::ID_NODE3_S2:
+        result = updateClimate(lastTemp2, lastHum2, timeSensor2, now);
         break;
 
-      case 0x104: // Node 3: Sensor 2 (Temp/Hum)
-        lastTemp2 = (float)(((int16_t)((canMsg.data[0] << 8) | canMsg.data[1])) / 10.0);
-        lastHum2 = (float)(((int16_t)((canMsg.data[2] << 8) | canMsg.data[3])) / 10.0);
-        timeSensor2 = now;
+      case can_decoder::ID_NODE3_S3:
+        result = updateClimate(lastTemp3, lastHum3, timeSensor3, now);
         break;
 
-      case 0x105: // Node 3: Sensor 3 (Temp/Hum)
-        lastTemp3 = (float)(((int16_t)((canMsg.data[0] << 8) | canMsg.data[1])) / 10.0);
-        lastHum3 = (float)(((int16_t)((canMsg.data[2] << 8) | canMsg.data[3])) / 10.0);
-        timeSensor3 = now;
-        break;
-        
       default:
-        decoderErrors++;
+        // 0x106 und Diagnosenachrichten sind bekannt, werden aber
+        // erst ab Phase 4 angezeigt. Nur fremde IDs zaehlen als Fehler.
+        if (!can_decoder::isKnownId(canMsg.can_id)) {
+          decoderErrors++;
+        }
         break;
+    }
+
+    if (result != can_decoder::Result::Ok) {
+      decoderErrors++;
     }
 
     // OLED-Display aktualisieren

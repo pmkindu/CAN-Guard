@@ -83,3 +83,41 @@ jobs:
 
       - name: Firmware bauen
         run: pio run -d nodes/${{ matrix.node }} -e ${{ matrix.env }}
+
+  gateway-tests:
+    name: Gateway-Decoder-Tests (PlatformIO native)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: PlatformIO-Downloads zwischenspeichern
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio/.cache
+          key: pio-${{ runner.os }}-native-${{ hashFiles('nodes/node_5_gateway/platformio.ini') }}
+          restore-keys: |
+            pio-${{ runner.os }}-native-
+
+      - name: PlatformIO installieren
+        run: pip install platformio==6.2.0
+
+      - name: Tests ausführen
+        run: |
+          mkdir -p test-results
+          pio test -d nodes/node_5_gateway -e native --junit-output-path "$GITHUB_WORKSPACE/test-results/gateway-tests.xml"
+
+      - name: Testbericht hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateway-test-report
+          path: test-results/
