@@ -60,7 +60,7 @@ Stand: Roadmap **v4.3.1**. Nach dem Umbau auf ESP32-S3, LED-Ringe und Diagnose w
 |---|---|---|
 | 1 | Bus-Topologie, Terminierung, elektrische Prüfung, Pegelanpassung Node 5 | ✅ abgeschlossen |
 | 2 | Nachrichtenkatalog, DBC, DHT11-Timing | ✅ abgeschlossen |
-| 3 | Firmware der Sensorknoten (Node 1–4) an DBC v4.3.1 anpassen | ⏳ als Nächstes |
+| 3 | Firmware der Sensorknoten (Node 1–4) an DBC v4.3.1 anpassen | 🔄 Node 2 und 3 fertig, Node 1 und 4 folgen |
 | 4 | Gateway Node 5 auf ESP32-S3: TFT, Drehencoder, Status-LEDs, Web-Dashboard | ⏳ offen |
 | 5 | Integrationstests, PC-Monitoring mit SavvyCAN, CI-Testpakete | 🔄 CI-Grundgerüst steht |
 | 6 | Systemtests, Fehlerinjektion, 24-h-Dauerlauf | ⏳ offen |
@@ -73,14 +73,16 @@ Stand: Roadmap **v4.3.1**. Nach dem Umbau auf ESP32-S3, LED-Ringe und Diagnose w
 - ✅ **Pegelanpassung Node 5:** KY-051 (TXS0104E) für SPI, Spannungsteiler für INT – alle Pegel am ESP32-S3 ≤ 3,3 V.
 - ✅ **Nachrichtenkatalog:** [`docs/message_catalog.md`](docs/message_catalog.md) – Byte-Layouts, Werte-Tabellen, Diagnose-Fehlerfälle, Timeouts, Ersatzbetrieb, LED-Ring-Stufen, DHT11-Timing.
 - ✅ **DBC v4.3.1:** [`dbc/can_guard_network.dbc`](dbc/can_guard_network.dbc) – 10 Botschaften inkl. Status-Bytes, Bewegung (0x106) und Diagnosenachrichten, Werte-Tabellen für den Klartext, Zykluszeiten, Kommentare. Fehlerfrei in SavvyCAN geprüft.
-- ✅ **CI-Pipeline:** GitHub Actions prüft bei jedem Push und Pull Request die DBC gegen die Spezifikation und kodiert/dekodiert alle Frames über einen virtuellen CAN-Bus (93 Tests).
-- ✅ **Firmware-Basis:** Node 1–4 senden zyklisch (Stand vor v4.3.1); die Anpassung an die neue DBC folgt in Phase 3.
+- ✅ **CI-Pipeline:** GitHub Actions prüft bei jedem Push und Pull Request die DBC gegen die Spezifikation und kodiert/dekodiert alle Frames über einen virtuellen CAN-Bus (93 Tests). Zusätzlich baut sie die Firmware aller 5 Knoten und führt native Unit-Tests für Node 3 und Node 5 aus (29 Tests).
+- ✅ **Node 2 an DBC v4.3.1 angepasst:** Distanz mit „kein gültiges Echo“, Diagnosenachricht 0x1F2, LED-Ring mit Hysterese.
+- ✅ **Node 3 an DBC v4.3.1 angepasst:** drei DHT11 mit Status-Byte, LED-Ring nach LDR-Wert mit Hysterese, Ersatzbetrieb und Diagnosenachricht 0x1F3. Auf der Hardware mit SavvyCAN nachgewiesen.
+- ✅ **Firmware-Basis:** Node 1 und 4 senden zyklisch; die Anpassung an DBC v4.3.1 folgt in Phase 3.
 - ✅ **Hardware-Umbau Node 5:** ESP32-S3 mit TFT, Touch, Drehencoder und Status-LEDs aufgebaut; die Firmware folgt in Phase 4.
 
 ### Nächste Schritte
-- ⏳ **Phase 3:** Firmware Node 1–4 an DBC v4.3.1 anpassen (Status-Bytes, 0x106, Diagnose-Logik mit Entprellung), LED-Ringe an Node 2 und 3.
+- ⏳ **Phase 3:** Firmware Node 1 und 4 an DBC v4.3.1 anpassen (0x101, 0x106, Diagnose-Logik mit Entprellung).
 - ⏳ **Phase 4:** Gateway-Firmware für den ESP32-S3 (Hardware bereits umgebaut) – TFT mit Touch, Drehencoder EC11, Systemzustand, testbares Web-Dashboard.
-- ⏳ Native Unit-Tests der Firmware-Logik (PlatformIO + Unity) in die CI aufnehmen.
+- ⏳ Native Unit-Tests (PlatformIO + Unity) auf die übrigen Knoten ausweiten.
 
 ---
 
@@ -89,8 +91,8 @@ Stand: Roadmap **v4.3.1**. Nach dem Umbau auf ESP32-S3, LED-Ringe und Diagnose w
 | Ebene | Werkzeuge | Status |
 |---|---|---|
 | DBC- und Transporttests | pytest, cantools, python-can (virtueller Bus) | ✅ in der CI |
-| Unit-Tests der Firmware-Logik | PlatformIO native, Unity (simulierte Zeit) | ⏳ Phase 5 |
-| Integrationstests an der Werkbank | SavvyCAN, CANable 2.0 | 🔄 DBC geprüft |
+| Unit-Tests der Firmware-Logik | PlatformIO native, Unity (simulierte Zeit) | 🔄 Node 3 und 5 in der CI |
+| Integrationstests an der Werkbank | SavvyCAN, CANable 2.0 | 🔄 DBC und Node 3 geprüft |
 | System- und Stresstests | Python-Skripte, Fehlerinjektion, 24-h-Lauf | ⏳ Phase 6 |
 | Diagnosetests | can-isotp, udsoncan, odxtools | ⏳ Phase 8 |
 | End-to-End-/UI-Tests | Selenium 4, Flask-Simulator, jsonschema | ⏳ Phase 9 |
@@ -105,6 +107,20 @@ Zusätzlich wurde die DBC in SavvyCAN mit konstruierten Testframes geprüft – 
   <em>SavvyCAN V208: Alle Botschaften werden mit der DBC im Klartext dekodiert (Akzeptanz Phase 2)</em>
 </p>
 
+Node 3 wurde am realen Bus geprüft, im Normalbetrieb und bei ausgefallenem Node 1:
+
+<p align="center">
+  <img src="bilder/SavvyCAN_Node3_Normalbetrieb.png" alt="SavvyCAN zeigt die Frames 0x103 bis 0x105 von Node 3 mit Status OK" width="750">
+  <br>
+  <em>Normalbetrieb: Node 3 sendet Temperatur und Feuchte aller drei DHT11 mit Status „OK“</em>
+</p>
+
+<p align="center">
+  <img src="bilder/SavvyCAN_Node3_Timeout_0x1F3.png" alt="SavvyCAN zeigt die Diagnosenachricht 0x1F3 bei fehlenden Eingangsdaten 0x101" width="750">
+  <br>
+  <em>Node 1 ausgeschaltet: Node 3 meldet über 0x1F3 „Eingangsdaten 0x101 fehlen“ und geht in den Ersatzbetrieb</em>
+</p>
+
 ### Tests lokal ausführen
 
 ```bash
@@ -112,6 +128,13 @@ python -m venv .venv
 source .venv/Scripts/activate      # Windows (Git Bash); Linux/macOS: source .venv/bin/activate
 pip install -r tests/requirements.txt
 pytest
+```
+
+Native Unit-Tests der Firmware-Logik (PlatformIO, benötigt g++):
+
+```bash
+pio test -d nodes/node_3_dht_led -e native
+pio test -d nodes/node_5_gateway -e native
 ```
 
 ---

@@ -264,6 +264,7 @@ Sonst `Status = 1` (Sensorfehler), und zwar sofort, ohne Entprellung.
 - Ein Wert genau auf der Grenze gehört zur Stufe mit mehr LEDs (Vergleich mit ≤).
 - Hysterese gegen Flackern: 2 cm bzw. 20 Digits (Startwerte, konfigurierbar).
 - Farben (Startwerte): grün 0/255/0 · orange 255/100/0 · rot 255/0/0 · himmelblau 135/206/235; Helligkeit `setBrightness(64)`.
+- Node 3 gibt Himmelblau mit Gammakorrektur aus (`gamma32`), weil die Farbe sonst fast weiß wirkt; der RGB-Wert bleibt unverändert.
 - Ring nur bei Stufenwechsel neu beschreiben; an Node 2 erst messen, dann ausgeben.
 
 ---
