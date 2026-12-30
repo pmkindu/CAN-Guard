@@ -5,6 +5,7 @@
 #include <DHT.h>
 #include <Adafruit_NeoPixel.h>
 #include <U8x8lib.h>
+#include <ldr_ring.h>
 #include <util/atomic.h>
 #include <math.h>
 #include <stdio.h>
@@ -16,7 +17,7 @@
 //
 // Vorhandene Pins bleiben erhalten:
 //   MCP2515 CS: D10
-//   NeoPixel:   D6
+//   LED-Ring:   D6 (WS2812, 16x 5050)
 //   DHT11 #1:   D3
 //   DHT11 #2:   D4
 //   DHT11 #3:   D5
@@ -31,13 +32,14 @@
 //   B0-B1: Temperatur x10, int16, Little Endian
 //   B2-B3: Feuchte x10, uint16, Little Endian
 //   B4:    0 = gueltig, 1 = ungueltig
+//          (bei 1: letzter gueltiger Wert in B0-B3)
 //
 // Diagnose:
 //   0x1F3, DLC 4
 //   B0: 1-3 = DHT11, 4 = fehlende Eingangsdaten 0x101
 //   B1: 1 = aktiv, 0 = behoben
 //   B2: 1 = Lesefehler, 2 = Timeout, 3 = Wertebereich
-//   B3: Ereigniszaehler
+//   B3: Zaehler, zaehlt jede gesendete Diagnosenachricht
 //
 // Serieller Monitor: 115200 Baud
 //   s = Status und momentane RAM-Reserve
@@ -52,7 +54,7 @@
 
 const int PIN_CAN_CS = 10;
 const int PIN_NEOPIXEL = 6;
-const int NUM_PIXELS = 4;
+const int NUM_PIXELS = 16;
 
 const int DHT_PIN_1 = 3;
 const int DHT_PIN_2 = 4;
@@ -81,6 +83,13 @@ constexpr uint32_t DHT_MEASURE_INTERVAL_MS = 1000;
 constexpr uint32_t DHT_SEND_INTERVAL_MS = 1000;
 constexpr uint32_t DHT_FRESHNESS_MS = 2000;
 
+// Anlaufzeit des DHT11. Bis dahin werden die Frames mit Status 1
+// gesendet, es entsteht keine Diagnosenachricht.
+constexpr uint32_t DHT_STARTUP_MS = 1500;
+
+// Senden kurz nach der Messung im selben Zeitfenster.
+constexpr uint32_t DHT_SEND_DELAY_MS = 50;
+
 constexpr uint32_t LDR_TIMEOUT_MS = 1000;
 
 constexpr uint32_t DIAG_REPEAT_MS = 5000;
@@ -92,10 +101,12 @@ constexpr uint8_t VALID_LIMIT = 3;
 
 constexpr uint32_t CAN_RETRY_MS = 2000;
 
-// Deine bisherige Interpretation bleibt:
-// kleinerer LDR-Wert -> mehr LEDs.
-constexpr uint8_t FALLBACK_LED_COUNT = 2;
-constexpr uint8_t LED_INTENSITY = 40;
+// LED-Ring: himmelblau, Helligkeit begrenzt (Katalog Abschnitt 8).
+// Stufen und Hysterese: lib/ldr_ring
+constexpr uint8_t RING_RED = 135;
+constexpr uint8_t RING_GREEN = 206;
+constexpr uint8_t RING_BLUE = 235;
+constexpr uint8_t RING_BRIGHTNESS = 64;
 
 // OLED-Adresse bei Bedarf auf 0x3D aendern.
 constexpr uint8_t OLED_ADDRESS = 0x3C;
@@ -133,7 +144,6 @@ DhtState sensors[3] = {};
 struct FaultState {
   bool active;
   uint8_t code;
-  uint8_t eventCounter;
   uint32_t lastRepeatMs;
 };
 
@@ -143,14 +153,13 @@ struct DiagnosticEvent {
   uint8_t source;
   uint8_t eventType;
   uint8_t errorCode;
-  uint8_t counter;
 };
 
 DiagnosticEvent diagQueue[DIAG_QUEUE_SIZE];
 
 uint8_t queueHead = 0;
 uint8_t queueCount = 0;
-uint8_t globalEventCounter = 0;
+uint8_t diagCounter = 0;
 uint8_t repeatCursor = 0;
 
 uint32_t queueOverflows = 0;
@@ -173,8 +182,8 @@ uint32_t ldrWatchStartedMs = 0;
 uint16_t ldrValue = 0;
 bool fallbackActive = true;
 
-uint8_t requestedLedCount = FALLBACK_LED_COUNT;
-uint8_t shownLedCount = 255;
+uint8_t ringLevel = ldr_ring::FALLBACK_LEVEL;   // Stufe 0-4
+uint8_t shownLevel = 255;   // 255 erzwingt die erste Ausgabe
 
 uint32_t sensorTxAccepted = 0;
 uint32_t sensorTxErrors = 0;
@@ -206,6 +215,17 @@ bool elapsed(uint32_t now, uint32_t previous, uint32_t interval) {
 
 bool deadlineReached(uint32_t now, uint32_t deadline) {
   return static_cast<int32_t>(now - deadline) >= 0;
+}
+
+// Naechster Termin im festen Raster, damit die Staffelung der
+// drei Sensoren nicht wegdriftet. Verpasste Termine werden
+// uebersprungen und nicht in schneller Folge nachgeholt.
+uint32_t nextDeadline(uint32_t now, uint32_t deadline, uint32_t interval) {
+  do {
+    deadline += interval;
+  } while (deadlineReached(now, deadline));
+
+  return deadline;
 }
 
 
@@ -271,8 +291,7 @@ bool initializeCan() {
 
 void enqueueDiagnostic(uint8_t source,
                        uint8_t eventType,
-                       uint8_t errorCode,
-                       uint8_t counter) {
+                       uint8_t errorCode) {
   if (queueCount == DIAG_QUEUE_SIZE) {
     queueHead = (queueHead + 1) % DIAG_QUEUE_SIZE;
     queueCount--;
@@ -285,7 +304,6 @@ void enqueueDiagnostic(uint8_t source,
   diagQueue[tail].source = source;
   diagQueue[tail].eventType = eventType;
   diagQueue[tail].errorCode = errorCode;
-  diagQueue[tail].counter = counter;
 
   queueCount++;
 }
@@ -305,26 +323,12 @@ void setFault(uint8_t source, bool active, uint8_t code) {
     faults[source].code = code;
   }
 
-  faults[source].eventCounter = ++globalEventCounter;
   faults[source].lastRepeatMs = millis();
 
   enqueueDiagnostic(
       source,
       active ? EVENT_ACTIVE : EVENT_CLEARED,
-      faults[source].code,
-      faults[source].eventCounter);
-}
-
-
-// -------------------- LDR -> LED-Stufe --------------------
-
-uint8_t ledCountFromLdr(uint16_t value) {
-  if (value < 300) return 4;
-  if (value < 450) return 3;
-  if (value < 650) return 2;
-  if (value < 800) return 1;
-
-  return 0;
+      faults[source].code);
 }
 
 
@@ -381,8 +385,10 @@ void serviceCanReceive() {
     receivedLdr = true;
     validLdrFrames++;
 
+    // Rueckkehr aus dem Ersatzbetrieb: Stufe ohne Hysterese bestimmen.
+    ringLevel = ldr_ring::levelFromLdr(
+        ldrValue, fallbackActive ? 0 : ringLevel);
     fallbackActive = false;
-    requestedLedCount = ledCountFromLdr(ldrValue);
 
     // Timeout wird durch den naechsten gueltigen Frame behoben.
     setFault(3, false, ERROR_TIMEOUT);
@@ -398,7 +404,7 @@ void updateLdrTimeout(uint32_t now) {
 
   if (elapsed(now, reference, LDR_TIMEOUT_MS)) {
     fallbackActive = true;
-    requestedLedCount = FALLBACK_LED_COUNT;
+    ringLevel = ldr_ring::FALLBACK_LEVEL;
 
     // Timeout direkt nach 1 s, keine zusaetzliche
     // Drei-Messungen-Verzoegerung.
@@ -407,23 +413,29 @@ void updateLdrTimeout(uint32_t now) {
 }
 
 
-// -------------------- NeoPixel aktualisieren --------------------
+// -------------------- LED-Ring aktualisieren --------------------
 
+// Ring nur bei Stufenwechsel neu beschreiben.
 void updatePixels() {
-  if (requestedLedCount == shownLedCount) {
+  if (ringLevel == shownLevel) {
     return;
   }
 
+  const uint8_t count = ldr_ring::ledCount(ringLevel);
+
   pixels.clear();
 
-  for (uint8_t i = 0; i < requestedLedCount; i++) {
-    pixels.setPixelColor(
-        i, pixels.Color(
-            LED_INTENSITY, LED_INTENSITY, LED_INTENSITY));
+  // Gammakorrektur: ohne sie wirkt Himmelblau am Ring fast weiss.
+  const uint32_t color = pixels.gamma32(
+      pixels.Color(RING_RED, RING_GREEN, RING_BLUE));
+
+  // Im Uhrzeigersinn ab LED 0
+  for (uint8_t i = 0; i < count; i++) {
+    pixels.setPixelColor(i, color);
   }
 
   pixels.show();
-  shownLedCount = requestedLedCount;
+  shownLevel = ringLevel;
 }
 
 
@@ -505,9 +517,8 @@ void serviceDhtMeasurements() {
 
   for (uint8_t i = 0; i < 3; i++) {
     if (deadlineReached(now, sensors[i].nextMeasureMs)) {
-      // Kein Nachholen mehrerer Messungen in schneller Folge.
-      sensors[i].nextMeasureMs =
-          now + DHT_MEASURE_INTERVAL_MS;
+      sensors[i].nextMeasureMs = nextDeadline(
+          now, sensors[i].nextMeasureMs, DHT_MEASURE_INTERVAL_MS);
 
       measureDht(i);
       return;
@@ -526,7 +537,8 @@ void sendDhtFrames() {
       continue;
     }
 
-    sensors[i].nextSendMs = now + DHT_SEND_INTERVAL_MS;
+    sensors[i].nextSendMs = nextDeadline(
+        now, sensors[i].nextSendMs, DHT_SEND_INTERVAL_MS);
 
     if (!canReady) {
       continue;
@@ -539,14 +551,11 @@ void sendDhtFrames() {
 
     const bool valid = dhtValueValid(i, now);
 
-    // Bei Status 1 sind die Wertefelder nicht auszuwerten.
-    const uint16_t tBits = valid
-        ? static_cast<uint16_t>(sensors[i].temperature10)
-        : 0;
-
-    const uint16_t hBits = valid
-        ? sensors[i].humidity10
-        : 0;
+    // Bei Status 1 steht hier der letzte gueltige Wert, vor der
+    // ersten gueltigen Messung 0 (Katalog Abschnitt 7.3).
+    const uint16_t tBits =
+        static_cast<uint16_t>(sensors[i].temperature10);
+    const uint16_t hBits = sensors[i].humidity10;
 
     frame.data[0] = static_cast<uint8_t>(tBits & 0xFF);
     frame.data[1] = static_cast<uint8_t>(tBits >> 8);
@@ -598,7 +607,6 @@ void processDiagnostics() {
         event.source = source;
         event.eventType = EVENT_ACTIVE;
         event.errorCode = faults[source].code;
-        event.counter = faults[source].eventCounter;
 
         repeatCursor = (source + 1) % 4;
         found = true;
@@ -619,7 +627,7 @@ void processDiagnostics() {
   frame.data[0] = event.source + 1;
   frame.data[1] = event.eventType;
   frame.data[2] = event.errorCode;
-  frame.data[3] = event.counter;
+  frame.data[3] = diagCounter;
 
   lastDiagAttemptMs = now;
   diagAttemptMade = true;
@@ -630,10 +638,11 @@ void processDiagnostics() {
   }
 
   diagTxAccepted++;
+  diagCounter++;   // jede gesendete Nachricht, laeuft bei 255 ueber
 
   // Ein altes Queue-Ereignis darf den Wiederholungstimer
   // eines neueren Zustands nicht verschieben.
-  if (event.counter == faults[event.source].eventCounter) {
+  if ((event.eventType == EVENT_ACTIVE) == faults[event.source].active) {
     faults[event.source].lastRepeatMs = now;
   }
 
@@ -733,7 +742,10 @@ void printStatus() {
   Serial.print(ldrValue);
 
   Serial.print(F(" Ersatzbetrieb="));
-  Serial.println(fallbackActive ? F("AN") : F("AUS"));
+  Serial.print(fallbackActive ? F("AN") : F("AUS"));
+
+  Serial.print(F(" LEDs="));
+  Serial.println(ldr_ring::ledCount(ringLevel));
 
   for (uint8_t i = 0; i < 3; i++) {
     Serial.print(F("DHT"));
@@ -792,6 +804,7 @@ void setup() {
   dht3.begin();
 
   pixels.begin();
+  pixels.setBrightness(RING_BRIGHTNESS);
   updatePixels();
 
   SPI.begin();
@@ -827,16 +840,19 @@ void setup() {
   lastCanInitAttemptMs = now;
   lastOledRefreshMs = now;
 
-  // Messungen nach 1000 / 1333 / 1666 ms.
-  // CAN-Slots jeweils 50 ms spaeter.
+  // Messungen ab 1500 / 1833 / 2166 ms, danach jede Sekunde.
+  // Senden jeweils 50 ms nach der Messung. Der erste Frame geht eine
+  // Periode frueher raus und meldet Status 1 (Anlaufphase).
   const uint16_t offsets[3] = {0, 333, 666};
 
   for (uint8_t i = 0; i < 3; i++) {
-    sensors[i].nextMeasureMs = now + 1000UL + offsets[i];
-    sensors[i].nextSendMs = now + 1050UL + offsets[i];
+    sensors[i].nextMeasureMs = now + DHT_STARTUP_MS + offsets[i];
+    sensors[i].nextSendMs =
+        sensors[i].nextMeasureMs + DHT_SEND_DELAY_MS
+        - DHT_SEND_INTERVAL_MS;
   }
 
-  Serial.println(F("[NODE3] DHT D3/D4/D5, NeoPixel D6, CAN-CS D10"));
+  Serial.println(F("[NODE3] DHT D3/D4/D5, LED-Ring D6, CAN-CS D10"));
   Serial.println(F("[NODE3] CAN-INT D2, OLED A4/A5"));
   Serial.println(F("[NODE3] DHT: 0x103-0x105 / DLC 5"));
   Serial.println(F("[NODE3] Diagnose: 0x1F3 / DLC 4"));

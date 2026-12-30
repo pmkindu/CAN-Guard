@@ -84,10 +84,16 @@ jobs:
       - name: Firmware bauen
         run: pio run -d nodes/${{ matrix.node }} -e ${{ matrix.env }}
 
-  gateway-tests:
-    name: Gateway-Decoder-Tests (PlatformIO native)
+  native-tests:
+    name: Unit-Tests (${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node:
+          - node_3_dht_led
+          - node_5_gateway
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
@@ -103,9 +109,9 @@ jobs:
           path: |
             ~/.cache/pip
             ~/.platformio/.cache
-          key: pio-${{ runner.os }}-native-${{ hashFiles('nodes/node_5_gateway/platformio.ini') }}
+          key: pio-${{ runner.os }}-native-${{ matrix.node }}-${{ hashFiles(format('nodes/{0}/platformio.ini', matrix.node)) }}
           restore-keys: |
-            pio-${{ runner.os }}-native-
+            pio-${{ runner.os }}-native-${{ matrix.node }}-
 
       - name: PlatformIO installieren
         run: pip install platformio==6.2.0
@@ -113,11 +119,11 @@ jobs:
       - name: Tests ausführen
         run: |
           mkdir -p test-results
-          pio test -d nodes/node_5_gateway -e native --junit-output-path "$GITHUB_WORKSPACE/test-results/gateway-tests.xml"
+          pio test -d nodes/${{ matrix.node }} -e native --junit-output-path "$GITHUB_WORKSPACE/test-results/${{ matrix.node }}.xml"
 
       - name: Testbericht hochladen
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gateway-test-report
+          name: unit-test-report-${{ matrix.node }}
           path: test-results/
